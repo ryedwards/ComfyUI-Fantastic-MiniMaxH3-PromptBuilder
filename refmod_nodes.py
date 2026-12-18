@@ -70,7 +70,12 @@ def media_refs(references, vae, audio_vae, ref_image_size, width, height, length
         if ref_image_size == "match":
             scale = min(1.0, math.sqrt((width * height) / (w * h)))
         else:
-            scale = min(1.0, REF_IMAGE_SHORT_EDGE / min(w, h))
+            # "max" keeps H3's 2048 px short edge; "1024" / "1536" cap it lower.
+            # Reference tokens (and the text encoder's view of the picture)
+            # grow with the pixel area, and with sparse attention every
+            # reference row still runs dense, so this is the main speed lever.
+            short_edge = REF_IMAGE_SHORT_EDGE if ref_image_size == "max" else int(ref_image_size)
+            scale = min(1.0, short_edge / min(w, h))
         tw = max(CANVAS_MULTIPLE, round(w * scale / CANVAS_MULTIPLE) * CANVAS_MULTIPLE)
         th = max(CANVAS_MULTIPLE, round(h * scale / CANVAS_MULTIPLE) * CANVAS_MULTIPLE)
         resized = _resize(img[:1], tw, th, "disabled")
@@ -382,10 +387,12 @@ class MiniMaxH3FantasticRefModTextEncode:
             "height": ("INT", {"default": 768, "min": 32, "max": 16384, "step": 32}),
             "length": ("INT", {"default": 124, "min": 5, "max": 3600, "step": 17,
                 "tooltip": "Frame count at 24 fps (124 = ~5 s). Media reference videos are cut to it."}),
-            "ref_image_size": (["match", "max"], {"default": "match",
+            "ref_image_size": (["match", "max", "1024", "1536"], {"default": "match",
                 "tooltip": "Media pictures: 'match' scales each (down only) to the generation's "
                            "pixel area; 'max' keeps up to a 2048 px short edge for identity, at a "
-                           "cost in speed. RefMods keep the size they were saved at."}),
+                           "cost in speed; '1024' / '1536' cap the short edge there (a 3648x2048 "
+                           "sheet goes from 7296 to 1824 / 4128 tokens). RefMods keep the size "
+                           "they were saved at."}),
             "reference_fps": ("FLOAT", {"default": 24.0, "min": 1.0, "max": 120.0,
                 "tooltip": "Playback rate assumed for a RefMod clip, to pick the frames H3's encoder "
                            "is shown (two a second). Stacks use stack_pictures instead."}),
